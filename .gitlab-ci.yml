@@ -53,9 +53,7 @@ dependency_check:
   dependencies:
     - build_app
   cache:
-    key: 
-      files:
-        - .gitlab-ci.yml
+    key: "dependency-check-nvd-v1"
     paths:
       - .dependency-check-data/
     policy: pull-push
@@ -65,18 +63,33 @@ dependency_check:
     - chmod -R 777 "$DEP_CHECK_DATA" || true
     - chmod -R 777 "$NVD_DATA_DIR" || true
     - while ! docker info; do sleep 1; done
-    - |
-      # Verificar si ya existe la base de datos NVD en cache
-      if [ -d "$NVD_DATA_DIR" ] && [ "$(ls -A $NVD_DATA_DIR 2>/dev/null)" ]; then
-        echo "✓ Base de datos NVD encontrada en cache, usando --noupdate"
-        USE_NOUPDATE="--noupdate"
-      else
-        echo "⚠ Base de datos NVD no encontrada, se descargará (solo la primera vez)"
-        USE_NOUPDATE=""
-      fi
   script:
     - |
       echo "Ejecutando OWASP Dependency-Check..."
+      echo ""
+      echo "Verificando cache de NVD..."
+      echo "Directorio de cache: $NVD_DATA_DIR"
+      ls -lah "$NVD_DATA_DIR" 2>/dev/null | head -10 || echo "Directorio vacío o no existe"
+      echo ""
+      
+      # Verificar si ya existe la base de datos NVD en cache
+      NVD_FILES=$(find "$NVD_DATA_DIR" -type f 2>/dev/null | wc -l)
+      echo "Archivos encontrados en cache: $NVD_FILES"
+      
+      # Construir comando base
+      CMD_ARGS="--project ProyectoFinalB-Python --scan /src --format HTML --format JSON --format XML --out /report --suppression /src/dependency-check-suppressions.xml --failOnCVSS 9 --enableExperimental"
+      
+      # Si hay más de 10 archivos en cache, usar --noupdate para acelerar
+      if [ "$NVD_FILES" -gt 10 ]; then
+        echo "✓ Base de datos NVD encontrada en cache ($NVD_FILES archivos)"
+        echo "Usando --noupdate para ejecución rápida (sin descargar)"
+        CMD_ARGS="$CMD_ARGS --noupdate"
+      else
+        echo "⚠ Base de datos NVD no encontrada o incompleta"
+        echo "Se descargará la base de datos (solo primera vez, ~10-30 min)"
+        echo "Ejecuciones posteriores serán rápidas gracias al cache"
+      fi
+      echo ""
       
       docker run --rm \
         -v "$CI_PROJECT_DIR:/src:ro" \
@@ -84,16 +97,7 @@ dependency_check:
         -v "$NVD_DATA_DIR:/usr/share/dependency-check/data:rw" \
         -u root \
         owasp/dependency-check:latest \
-        --project "ProyectoFinalB-Python" \
-        --scan /src \
-        --format "HTML" \
-        --format "JSON" \
-        --format "XML" \
-        --out /report \
-        --suppression /src/dependency-check-suppressions.xml \
-        --failOnCVSS 9 \
-        --enableExperimental \
-        $USE_NOUPDATE || true
+        $CMD_ARGS || true
       
       echo ""
       echo "Verificando permisos del directorio de reportes..."
@@ -104,6 +108,11 @@ dependency_check:
       echo ""
       echo "Listando contenido del directorio..."
       ls -lah reports/dependency-check/ || true
+      echo ""
+      echo "Verificando que el cache se guardó correctamente..."
+      echo "Archivos en cache después de la ejecución:"
+      find "$NVD_DATA_DIR" -type f 2>/dev/null | wc -l
+      du -sh "$NVD_DATA_DIR" 2>/dev/null || true
   artifacts:
     paths:
       - reports/dependency-check/
