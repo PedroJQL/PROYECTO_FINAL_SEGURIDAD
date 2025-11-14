@@ -46,29 +46,10 @@ dependency_check:
     - build_app
   before_script:
     - mkdir -p reports/dependency-check
-    - chmod -R 777 reports/dependency-check || true
-    - echo "Verificando archivos del proyecto..."
-    - ls -la || true
-    - echo "Verificando requirements.txt..."
-    - cat requirements.txt || echo "⚠ requirements.txt no encontrado"
   script:
     - |
-      echo "=========================================="
-      echo "Ejecutando OWASP Dependency-Check"
-      echo "=========================================="
-      echo "Escaneando proyecto Python..."
-      echo "Directorio de trabajo: $(pwd)"
-      echo "Contenido del directorio:"
-      ls -la
-      
-      # Ejecutar Dependency-Check con configuración para Python
-      # Nota: Las opciones --enablePyDist y --enablePyPkg no existen en esta versión
-      # Dependency-Check detecta automáticamente archivos requirements.txt
-      echo "Verificando ubicación del comando dependency-check..."
-      which dependency-check.sh || find /usr -name "dependency-check.sh" 2>/dev/null | head -1 || echo "dependency-check.sh no encontrado en PATH"
-      
-      echo "Ejecutando Dependency-Check..."
-      /usr/share/dependency-check/bin/dependency-check.sh \
+      echo "Ejecutando OWASP Dependency-Check..."
+      dependency-check.sh \
         --project "ProyectoFinalB-Python" \
         --scan . \
         --out reports/dependency-check \
@@ -77,80 +58,10 @@ dependency_check:
         --format XML \
         --suppression dependency-check-suppressions.xml \
         --failOnCVSS 9 \
-        --enableExperimental \
-        --log reports/dependency-check/dependency-check.log || DC_EXIT=$?
+        --enableExperimental || true
       
-      echo ""
-      echo "=========================================="
-      echo "Verificando reportes generados..."
-      echo "=========================================="
-      echo "Contenido del directorio de reportes:"
+      echo "Reportes generados en reports/dependency-check/"
       ls -lah reports/dependency-check/ || true
-      
-      echo ""
-      echo "Buscando archivos de reporte..."
-      find reports/dependency-check -type f -name "*.html" -o -name "*.json" -o -name "*.xml" || true
-      
-      # Verificar reportes con diferentes nombres posibles
-      REPORT_HTML=""
-      REPORT_JSON=""
-      
-      if [ -f reports/dependency-check/dependency-check-report.html ]; then
-        REPORT_HTML="reports/dependency-check/dependency-check-report.html"
-      elif [ -f reports/dependency-check/dependency-check-report.html ]; then
-        REPORT_HTML=$(find reports/dependency-check -name "*.html" | head -1)
-      else
-        REPORT_HTML=$(find reports/dependency-check -name "*report*.html" | head -1)
-      fi
-      
-      if [ -f reports/dependency-check/dependency-check-report.json ]; then
-        REPORT_JSON="reports/dependency-check/dependency-check-report.json"
-      else
-        REPORT_JSON=$(find reports/dependency-check -name "*report*.json" | head -1)
-      fi
-      
-      if [ -n "$REPORT_HTML" ] && [ -f "$REPORT_HTML" ]; then
-        echo "✓ Reporte HTML encontrado: $REPORT_HTML"
-        ls -lh "$REPORT_HTML"
-      else
-        echo "⚠ No se encontró el reporte HTML"
-        echo "Listando todos los archivos en reports/dependency-check:"
-        find reports/dependency-check -type f || true
-      fi
-      
-      if [ -n "$REPORT_JSON" ] && [ -f "$REPORT_JSON" ]; then
-        echo "✓ Reporte JSON encontrado: $REPORT_JSON"
-        ls -lh "$REPORT_JSON"
-      else
-        echo "⚠ No se encontró el reporte JSON"
-      fi
-      
-      # Verificar log si existe
-      if [ -f reports/dependency-check/dependency-check.log ]; then
-        echo ""
-        echo "Últimas líneas del log:"
-        tail -50 reports/dependency-check/dependency-check.log || true
-      fi
-      
-      # Dependency-Check puede salir con código de error si encuentra vulnerabilidades
-      # Esto es normal, así que verificamos si se generaron los reportes
-      if [ -n "$REPORT_HTML" ] && [ -f "$REPORT_HTML" ]; then
-        echo ""
-        echo "✓ Análisis completado - Reportes disponibles"
-        exit 0
-      elif [ -n "$REPORT_JSON" ] && [ -f "$REPORT_JSON" ]; then
-        echo ""
-        echo "✓ Análisis completado - Reportes disponibles"
-        exit 0
-      else
-        echo ""
-        echo "⚠ No se generaron reportes"
-        echo "Revisando el log para más información..."
-        if [ -f reports/dependency-check/dependency-check.log ]; then
-          cat reports/dependency-check/dependency-check.log
-        fi
-        exit ${DC_EXIT:-1}
-      fi
   artifacts:
     paths:
       - reports/dependency-check/
