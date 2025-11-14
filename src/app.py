@@ -1,12 +1,13 @@
 from flask import Flask, render_template, request, jsonify
 import sqlite3
 import html
-import re
+import os
+import atexit
 
 app = Flask(__name__)
 
 # Configuración de seguridad básica
-app.config['SECRET_KEY'] = 'your-secret-key-here'
+app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'dev-key-change-in-production')
 
 # Base de datos simple para demostración
 def init_db():
@@ -45,9 +46,13 @@ def get_users():
     c = conn.cursor()
     
     # VULNERABLE - No usar en producción!
-    c.execute(f"SELECT * FROM users WHERE id = {user_id}")
-    users = c.fetchall()
-    conn.close()
+    try:
+        c.execute(f"SELECT * FROM users WHERE id = {user_id}")
+        users = c.fetchall()
+    except Exception as e:
+        users = [("Error", str(e))]
+    finally:
+        conn.close()
     
     return jsonify(users)
 
@@ -69,6 +74,15 @@ def get_users_safe():
 def api_data():
     # Endpoint de API simple
     return jsonify({"message": "Datos de la API", "status": "success"})
+
+@app.route('/health')
+def health():
+    # Endpoint de salud para monitoreo
+    return jsonify({"status": "healthy"})
+
+def create_app():
+    init_db()
+    return app
 
 if __name__ == '__main__':
     init_db()
