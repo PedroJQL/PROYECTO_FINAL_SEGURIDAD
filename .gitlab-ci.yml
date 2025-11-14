@@ -49,24 +49,34 @@ dependency_check:
     DOCKER_HOST: tcp://docker:2375/
     DOCKER_TLS_CERTDIR: ""
     DEP_CHECK_DATA: "$CI_PROJECT_DIR/reports/dependency-check"
-    # Cache para la base de datos NVD (opcional, mejora el rendimiento)
     NVD_DATA_DIR: "$CI_PROJECT_DIR/.dependency-check-data"
   dependencies:
     - build_app
   cache:
-    key: dependency-check-nvd
+    key: 
+      files:
+        - .gitlab-ci.yml
     paths:
       - .dependency-check-data/
+    policy: pull-push
   before_script:
     - mkdir -p "$DEP_CHECK_DATA"
     - mkdir -p "$NVD_DATA_DIR"
     - chmod -R 777 "$DEP_CHECK_DATA" || true
+    - chmod -R 777 "$NVD_DATA_DIR" || true
     - while ! docker info; do sleep 1; done
+    - |
+      # Verificar si ya existe la base de datos NVD en cache
+      if [ -d "$NVD_DATA_DIR" ] && [ "$(ls -A $NVD_DATA_DIR 2>/dev/null)" ]; then
+        echo "✓ Base de datos NVD encontrada en cache, usando --noupdate"
+        USE_NOUPDATE="--noupdate"
+      else
+        echo "⚠ Base de datos NVD no encontrada, se descargará (solo la primera vez)"
+        USE_NOUPDATE=""
+      fi
   script:
     - |
       echo "Ejecutando OWASP Dependency-Check..."
-      echo "Nota: La primera ejecución puede tardar mientras descarga la base de datos NVD"
-      echo "Las ejecuciones posteriores serán más rápidas gracias al cache"
       
       docker run --rm \
         -v "$CI_PROJECT_DIR:/src:ro" \
@@ -82,7 +92,8 @@ dependency_check:
         --out /report \
         --suppression /src/dependency-check-suppressions.xml \
         --failOnCVSS 9 \
-        --enableExperimental || true
+        --enableExperimental \
+        $USE_NOUPDATE || true
       
       echo ""
       echo "Verificando permisos del directorio de reportes..."
