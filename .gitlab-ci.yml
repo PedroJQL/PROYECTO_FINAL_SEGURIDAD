@@ -104,29 +104,73 @@ dependency_check:
         echo "Ejecuciones posteriores serán rápidas gracias al cache"
       fi
       echo ""
+      echo "Comando que se ejecutará:"
+      echo "dependency-check.sh $CMD_ARGS"
+      echo ""
       
+      # Ejecutar Dependency-Check
+      # Usar eval para expandir correctamente la variable CMD_ARGS
+      set -x
       docker run --rm \
         -v "$CI_PROJECT_DIR:/src:ro" \
         -v "$DEP_CHECK_DATA:/report:rw" \
         -v "$NVD_DATA_DIR:/usr/share/dependency-check/data:rw" \
         -u root \
         owasp/dependency-check:latest \
-        $CMD_ARGS || true
+        --project "ProyectoFinalB-Python" \
+        --scan /src \
+        --format "HTML" \
+        --format "JSON" \
+        --format "XML" \
+        --out /report \
+        --suppression /src/dependency-check-suppressions.xml \
+        --failOnCVSS 9 \
+        --enableExperimental \
+        $(if [ -n "$NVD_API_KEY" ]; then echo "--nvdApiKey $NVD_API_KEY"; fi) \
+        $(if [ "$NVD_FILES" -gt 10 ]; then echo "--noupdate"; fi) || DC_EXIT=$?
+      set +x
       
       echo ""
+      echo "=========================================="
+      echo "Verificando resultados..."
+      echo "=========================================="
       echo "Verificando permisos del directorio de reportes..."
       ls -lah "$DEP_CHECK_DATA" || true
       echo ""
-      echo "Buscando archivos de reporte..."
-      find "$DEP_CHECK_DATA" -type f 2>/dev/null || true
+      
+      echo "Buscando TODOS los archivos en el directorio de reportes..."
+      find "$DEP_CHECK_DATA" -type f 2>/dev/null || echo "No se encontraron archivos"
       echo ""
-      echo "Listando contenido del directorio..."
-      ls -lah reports/dependency-check/ || true
+      
+      echo "Listando contenido del directorio reports/dependency-check/..."
+      ls -lah reports/dependency-check/ 2>/dev/null || echo "Directorio no existe o está vacío"
       echo ""
+      
+      # Verificar si se generaron reportes dentro del contenedor
+      echo "Verificando dentro del contenedor Docker..."
+      docker run --rm \
+        -v "$DEP_CHECK_DATA:/report:ro" \
+        owasp/dependency-check:latest \
+        ls -lah /report/ || true
+      echo ""
+      
       echo "Verificando que el cache se guardó correctamente..."
       echo "Archivos en cache después de la ejecución:"
       find "$NVD_DATA_DIR" -type f 2>/dev/null | wc -l
       du -sh "$NVD_DATA_DIR" 2>/dev/null || true
+      
+      # Verificar si hay reportes y mostrar un resumen
+      REPORT_COUNT=$(find "$DEP_CHECK_DATA" -type f -name "*.html" -o -name "*.json" -o -name "*.xml" 2>/dev/null | wc -l)
+      if [ "$REPORT_COUNT" -gt 0 ]; then
+        echo ""
+        echo "✓ Se generaron $REPORT_COUNT archivos de reporte"
+        find "$DEP_CHECK_DATA" -type f \( -name "*.html" -o -name "*.json" -o -name "*.xml" \) 2>/dev/null
+      else
+        echo ""
+        echo "⚠ ERROR: No se generaron reportes"
+        echo "Revisa los logs anteriores para más información"
+        exit 1
+      fi
   artifacts:
     paths:
       - reports/dependency-check/
