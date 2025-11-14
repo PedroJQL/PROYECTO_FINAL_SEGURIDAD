@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Proyecto Final B - Aplicación Segura</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <h1>Proyecto Final B - Seguridad y Auditoría</h1>
+        <p>Esta es una aplicación de demostración para pruebas de seguridad.</p>
+        
+        <h2>Funcionalidades:</h2>
+        <ul>
+            <li><a href="/search?q=test">Búsqueda (vulnerable)</a></li>
+            <li><a href="/search_safe?q=test">Búsqueda (segura)</a></li>
+            <li><a href="/users?id=1">Usuarios (vulnerable)</a></li>
+            <li><a href="/users_safe?id=1">Usuarios (seguro)</a></li>
+            <li><a href="/api/data">API Data</a></li>
+        </ul>
+    </div>
+</body>
+</html>

@@ -1,0 +1,104 @@
+stages:
+  - test
+  - build
+  - security
+  - deploy
+
+variables:
+  DEPENDENCY_CHECK_VERSION: "8.4.0"
+  ZAP_VERSION: "2.14.0"
+  FLASK_APP: "src/app.py"
+
+# Pruebas unitarias
+unit_tests:
+  stage: test
+  image: python:3.9
+  before_script:
+    - pip install -r requirements.txt
+  script:
+    - python -m pytest tests/ -v
+  artifacts:
+    paths:
+      - test-reports/
+    expire_in: 1 week
+
+# Build de la aplicación
+build_app:
+  stage: build
+  image: python:3.9
+  before_script:
+    - pip install -r requirements.txt
+  script:
+    - echo "Aplicación construida correctamente"
+  artifacts:
+    paths:
+      - src/
+      - requirements.txt
+    expire_in: 1 hour
+
+# Análisis de dependencias con OWASP Dependency-Check
+dependency_check:
+  stage: security
+  image: owasp/dependency-check:8
+  dependencies:
+    - build_app
+  script:
+    - dependency-check.sh 
+      --project "ProyectoFinalB-Python" 
+      --scan . 
+      --out reports/dependency-check 
+      --format HTML 
+      --format JSON 
+      --suppression dependency-check-suppressions.xml
+  artifacts:
+    paths:
+      - reports/dependency-check/
+    reports:
+      junit: reports/dependency-check/dependency-check-report.xml
+    expire_in: 1 week
+  allow_failure: false
+
+# Escaneo de seguridad con OWASP ZAP
+zap_scan:
+  stage: security
+  image: owasp/zap2docker-stable:latest
+  dependencies:
+    - build_app
+  before_script:
+    - apt-get update && apt-get install -y python3 python3-pip
+    - pip3 install flask requests
+  script:
+    - |
+      # Iniciar la aplicación en background
+      cd src
+      python app.py &
+      APP_PID=$!
+      
+      # Esperar a que la aplicación esté lista
+      sleep 10
+      
+      # Ejecutar escaneo ZAP
+      zap-baseline.py -t http://localhost:5000 -I -j -T 60 -m 30 -r ../reports/zap/zap-report.html -J ../reports/zap/zap-report.json
+      
+      # Detener la aplicación
+      kill $APP_PID
+  artifacts:
+    paths:
+      - reports/zap/
+    expire_in: 1 week
+  allow_failure: false
+
+# Despliegue (ejemplo)
+deploy_staging:
+  stage: deploy
+  image: python:3.9
+  script:
+    - echo "Desplegando aplicación en staging..."
+    - pip install -r requirements.txt
+    - cd src && nohup python app.py &
+  environment:
+    name: staging
+    url: http://localhost:5000
+  only:
+    - main
+  when: manual

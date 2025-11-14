@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Búsqueda</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <h1>Resultados de Búsqueda</h1>
+        <p>Usted buscó: <strong>{{ query }}</strong></p>
+        <a href="/">Volver al inicio</a>
+    </div>
+</body>
+</html>
