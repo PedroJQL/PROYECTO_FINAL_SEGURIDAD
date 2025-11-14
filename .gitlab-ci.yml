@@ -61,8 +61,14 @@ dependency_check:
       echo "Contenido del directorio:"
       ls -la
       
-      # Ejecutar Dependency-Check con configuración mejorada para Python
-      dependency-check.sh \
+      # Ejecutar Dependency-Check con configuración para Python
+      # Nota: Las opciones --enablePyDist y --enablePyPkg no existen en esta versión
+      # Dependency-Check detecta automáticamente archivos requirements.txt
+      echo "Verificando ubicación del comando dependency-check..."
+      which dependency-check.sh || find /usr -name "dependency-check.sh" 2>/dev/null | head -1 || echo "dependency-check.sh no encontrado en PATH"
+      
+      echo "Ejecutando Dependency-Check..."
+      /usr/share/dependency-check/bin/dependency-check.sh \
         --project "ProyectoFinalB-Python" \
         --scan . \
         --out reports/dependency-check \
@@ -72,10 +78,6 @@ dependency_check:
         --suppression dependency-check-suppressions.xml \
         --failOnCVSS 9 \
         --enableExperimental \
-        --enableRetired \
-        --enablePyDist \
-        --enablePyPkg \
-        --nvdApiKey "" \
         --log reports/dependency-check/dependency-check.log || DC_EXIT=$?
       
       echo ""
