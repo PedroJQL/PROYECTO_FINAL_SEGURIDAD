@@ -79,6 +79,16 @@ dependency_check:
       # Construir comando base
       CMD_ARGS="--project ProyectoFinalB-Python --scan /src --format HTML --format JSON --format XML --out /report --suppression /src/dependency-check-suppressions.xml --failOnCVSS 9 --enableExperimental"
       
+      # Agregar API key del NVD si está configurada (acelera las descargas)
+      if [ -n "$NVD_API_KEY" ]; then
+        echo "✓ API Key del NVD configurada - descargas aceleradas"
+        CMD_ARGS="$CMD_ARGS --nvdApiKey $NVD_API_KEY"
+      else
+        echo "⚠ API Key del NVD no configurada"
+        echo "Para acelerar las descargas, configura la variable NVD_API_KEY en GitLab CI/CD"
+        echo "Obtén tu API key gratuita en: https://nvd.nist.gov/developers/request-an-api-key"
+      fi
+      
       # Si hay más de 10 archivos en cache, usar --noupdate para acelerar
       if [ "$NVD_FILES" -gt 10 ]; then
         echo "✓ Base de datos NVD encontrada en cache ($NVD_FILES archivos)"
@@ -86,7 +96,11 @@ dependency_check:
         CMD_ARGS="$CMD_ARGS --noupdate"
       else
         echo "⚠ Base de datos NVD no encontrada o incompleta"
-        echo "Se descargará la base de datos (solo primera vez, ~10-30 min)"
+        if [ -n "$NVD_API_KEY" ]; then
+          echo "Se descargará la base de datos con API key (más rápido, ~2-5 min)"
+        else
+          echo "Se descargará la base de datos sin API key (puede tardar ~10-30 min)"
+        fi
         echo "Ejecuciones posteriores serán rápidas gracias al cache"
       fi
       echo ""
