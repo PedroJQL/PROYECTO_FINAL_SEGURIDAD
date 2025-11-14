@@ -90,23 +90,39 @@ dependency_check:
       fi
       
       # Decidir si usar --noupdate basado en el cache
-      # Si hay datos en cache (más de 3 archivos), usar --noupdate para evitar errores
-      # El error de actualización de NVD puede causar que Dependency-Check falle completamente
+      # IMPORTANTE: Dependency-Check necesita que la base de datos NVD tenga documentos CVE
+      # Si la base de datos está vacía, NO usar --noupdate, debe actualizarse
       USE_NOUPDATE=""
-      if [ "$NVD_FILES" -gt 3 ]; then
-        echo "✓ Base de datos NVD encontrada en cache ($NVD_FILES archivos)"
+      
+      # Verificar si la base de datos tiene datos reales
+      # El archivo odc.mv.db debe existir y tener un tamaño razonable
+      NVD_DB_FILE="$NVD_DATA_DIR/odc.mv.db"
+      NVD_DB_SIZE=0
+      if [ -f "$NVD_DB_FILE" ]; then
+        NVD_DB_SIZE=$(stat -c%s "$NVD_DB_FILE" 2>/dev/null || stat -f%z "$NVD_DB_FILE" 2>/dev/null || echo "0")
+      fi
+      
+      # La base de datos debe tener al menos 1MB para considerarse válida
+      # Una base de datos NVD completa tiene varios cientos de MB
+      if [ "$NVD_FILES" -gt 3 ] && [ "$NVD_DB_SIZE" -gt 1048576 ]; then
+        echo "✓ Base de datos NVD encontrada en cache"
+        echo "  Archivos: $NVD_FILES"
+        echo "  Tamaño DB: $((NVD_DB_SIZE/1024/1024))MB"
         echo "Usando --noupdate para evitar errores de actualización y acelerar"
         USE_NOUPDATE="--noupdate"
       else
-        echo "⚠ Base de datos NVD no encontrada o incompleta ($NVD_FILES archivos)"
+        echo "⚠ Base de datos NVD no encontrada, incompleta o muy pequeña"
+        echo "  Archivos: $NVD_FILES"
+        echo "  Tamaño DB: $((NVD_DB_SIZE/1024))KB"
+        echo ""
+        echo "IMPORTANTE: La base de datos NVD necesita actualizarse con datos CVE"
         if [ -n "$NVD_API_KEY" ]; then
-          echo "Intentando descargar con API key (puede fallar si hay problemas de red)"
-          echo "Si falla, se intentará con --noupdate usando datos locales"
+          echo "Actualizando con API key (puede tardar 2-5 min, pero es necesario)"
         else
-          echo "Intentando descargar sin API key (puede fallar o tardar mucho)"
-          echo "Si falla, se intentará con --noupdate usando datos locales"
-          echo "Recomendación: Configura NVD_API_KEY en GitLab CI/CD variables"
+          echo "Actualizando sin API key (puede tardar 10-30 min o fallar)"
+          echo "Recomendación: Configura NVD_API_KEY en GitLab CI/CD variables para acelerar"
         fi
+        echo "NO se usará --noupdate para permitir la actualización"
       fi
       echo ""
       
