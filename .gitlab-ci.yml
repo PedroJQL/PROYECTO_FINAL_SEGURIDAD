@@ -129,9 +129,12 @@ zap_scan:
       
       # Ejecutar escaneo ZAP
       echo "Ejecutando escaneo ZAP..."
+      # Asegurar permisos correctos en el directorio de reportes
+      chmod -R 777 reports/zap || true
       docker run --rm \
         --network container:flask-app \
         -v $(pwd)/reports/zap:/zap/wrk/:rw \
+        -u zap:zap \
         ghcr.io/zaproxy/zaproxy:stable \
         zap-baseline.py \
         -t http://localhost:5000 \
@@ -140,8 +143,7 @@ zap_scan:
         -T 60 \
         -m 30 \
         -r /zap/wrk/zap-report.html \
-        -J /zap/wrk/zap-report.json \
-        -g /zap/wrk/zap-report.conf 2>&1 || ZAP_EXIT=$?
+        -J /zap/wrk/zap-report.json 2>&1 || ZAP_EXIT=$?
       
       echo "Deteniendo aplicación..."
       docker stop flask-app || true
