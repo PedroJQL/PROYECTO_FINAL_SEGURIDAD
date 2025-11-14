@@ -49,17 +49,30 @@ dependency_check:
     DOCKER_HOST: tcp://docker:2375/
     DOCKER_TLS_CERTDIR: ""
     DEP_CHECK_DATA: "$CI_PROJECT_DIR/reports/dependency-check"
+    # Cache para la base de datos NVD (opcional, mejora el rendimiento)
+    NVD_DATA_DIR: "$CI_PROJECT_DIR/.dependency-check-data"
   dependencies:
     - build_app
+  cache:
+    key: dependency-check-nvd
+    paths:
+      - .dependency-check-data/
   before_script:
     - mkdir -p "$DEP_CHECK_DATA"
+    - mkdir -p "$NVD_DATA_DIR"
+    - chmod -R 777 "$DEP_CHECK_DATA" || true
     - while ! docker info; do sleep 1; done
   script:
     - |
       echo "Ejecutando OWASP Dependency-Check..."
+      echo "Nota: La primera ejecución puede tardar mientras descarga la base de datos NVD"
+      echo "Las ejecuciones posteriores serán más rápidas gracias al cache"
+      
       docker run --rm \
-        -v "$CI_PROJECT_DIR:/src" \
-        -v "$DEP_CHECK_DATA:/report" \
+        -v "$CI_PROJECT_DIR:/src:ro" \
+        -v "$DEP_CHECK_DATA:/report:rw" \
+        -v "$NVD_DATA_DIR:/usr/share/dependency-check/data:rw" \
+        -u root \
         owasp/dependency-check:latest \
         --project "ProyectoFinalB-Python" \
         --scan /src \
@@ -72,9 +85,14 @@ dependency_check:
         --enableExperimental || true
       
       echo ""
-      echo "Reportes generados en reports/dependency-check/"
+      echo "Verificando permisos del directorio de reportes..."
+      ls -lah "$DEP_CHECK_DATA" || true
+      echo ""
+      echo "Buscando archivos de reporte..."
+      find "$DEP_CHECK_DATA" -type f 2>/dev/null || true
+      echo ""
+      echo "Listando contenido del directorio..."
       ls -lah reports/dependency-check/ || true
-      find reports/dependency-check -type f 2>/dev/null || true
   artifacts:
     paths:
       - reports/dependency-check/
