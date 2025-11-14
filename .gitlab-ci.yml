@@ -112,15 +112,50 @@ dependency_check:
       
       # Ejecutar Dependency-Check
       # Si falla la actualización, intentar de nuevo con --noupdate forzado
+      echo "Ejecutando Dependency-Check con los siguientes parámetros:"
+      echo "  --project: ProyectoFinalB-Python"
+      echo "  --scan: /src"
+      echo "  --format: HTML, JSON, XML"
+      echo "  --out: /report"
+      echo "  --noupdate: $([ -n "$USE_NOUPDATE" ] && echo "Sí" || echo "No")"
+      echo "  --nvdApiKey: $([ -n "$NVD_API_KEY" ] && [ -z "$USE_NOUPDATE" ] && echo "Configurada" || echo "No usada")"
+      echo ""
+      
+      # Dependency-Check necesita analizar paquetes instalados, no solo requirements.txt
+      # Vamos a crear un entorno virtual, instalar dependencias y escanear ese entorno
+      echo "Preparando entorno para Dependency-Check..."
+      echo "Creando directorio temporal para instalación de paquetes..."
+      mkdir -p "$CI_PROJECT_DIR/.venv-scan"
+      
       set -x
+      DC_EXIT=0
+      # Usar un contenedor Python para instalar las dependencias y luego escanearlas
+      # Dependency-Check puede analizar el directorio site-packages
+      echo "Instalando dependencias en contenedor temporal..."
       docker run --rm \
         -v "$CI_PROJECT_DIR:/src:ro" \
+        -v "$CI_PROJECT_DIR/.venv-scan:/venv:rw" \
+        python:3.9-slim \
+        bash -c "
+          python3 -m venv /venv && \
+          /venv/bin/pip install --upgrade pip && \
+          /venv/bin/pip install -r /src/requirements.txt
+        " || {
+        echo "⚠ Error instalando dependencias, intentando escanear directamente..."
+      }
+      
+      # Escanear el directorio con los paquetes instalados y también el código fuente
+      echo "Ejecutando Dependency-Check..."
+      docker run --rm \
+        -v "$CI_PROJECT_DIR:/src:ro" \
+        -v "$CI_PROJECT_DIR/.venv-scan:/venv:ro" \
         -v "$DEP_CHECK_DATA:/report:rw" \
         -v "$NVD_DATA_DIR:/usr/share/dependency-check/data:rw" \
         -u root \
         owasp/dependency-check:latest \
         --project "ProyectoFinalB-Python" \
-        --scan /src \
+        --scan /venv/lib/python3.9/site-packages \
+        --scan /src/src \
         --format "HTML" \
         --format "JSON" \
         --format "XML" \
@@ -129,19 +164,22 @@ dependency_check:
         --failOnCVSS 9 \
         --enableExperimental \
         $(if [ -n "$NVD_API_KEY" ] && [ -z "$USE_NOUPDATE" ]; then echo "--nvdApiKey $NVD_API_KEY"; fi) \
-        $USE_NOUPDATE || {
+        $USE_NOUPDATE 2>&1 || {
+          DC_EXIT=$?
           echo ""
-          echo "⚠ Primera ejecución falló (posible error de actualización NVD)"
+          echo "⚠ Primera ejecución falló con código de salida: $DC_EXIT"
           echo "Intentando de nuevo con --noupdate para usar datos locales..."
-          # Si falla, intentar con --noupdate usando datos locales (aunque sean antiguos)
+          # Si falla, intentar con --noupdate usando datos locales
           docker run --rm \
             -v "$CI_PROJECT_DIR:/src:ro" \
+            -v "$CI_PROJECT_DIR/.venv-scan:/venv:ro" \
             -v "$DEP_CHECK_DATA:/report:rw" \
             -v "$NVD_DATA_DIR:/usr/share/dependency-check/data:rw" \
             -u root \
             owasp/dependency-check:latest \
             --project "ProyectoFinalB-Python" \
-            --scan /src \
+            --scan /venv/lib/python3.9/site-packages \
+            --scan /src/src \
             --format "HTML" \
             --format "JSON" \
             --format "XML" \
@@ -149,9 +187,15 @@ dependency_check:
             --suppression /src/dependency-check-suppressions.xml \
             --failOnCVSS 9 \
             --enableExperimental \
-            --noupdate || DC_EXIT=$?
+            --noupdate 2>&1 || DC_EXIT=$?
         }
       set +x
+      
+      # Limpiar directorio temporal
+      rm -rf "$CI_PROJECT_DIR/.venv-scan" || true
+      
+      echo ""
+      echo "Código de salida final de Dependency-Check: ${DC_EXIT:-0}"
       
       echo ""
       echo "=========================================="
@@ -183,15 +227,31 @@ dependency_check:
       du -sh "$NVD_DATA_DIR" 2>/dev/null || true
       
       # Verificar si hay reportes y mostrar un resumen
-      REPORT_COUNT=$(find "$DEP_CHECK_DATA" -type f -name "*.html" -o -name "*.json" -o -name "*.xml" 2>/dev/null | wc -l)
+      REPORT_COUNT=$(find "$DEP_CHECK_DATA" -type f \( -name "*.html" -o -name "*.json" -o -name "*.xml" \) 2>/dev/null | wc -l)
       if [ "$REPORT_COUNT" -gt 0 ]; then
         echo ""
         echo "✓ Se generaron $REPORT_COUNT archivos de reporte"
         find "$DEP_CHECK_DATA" -type f \( -name "*.html" -o -name "*.json" -o -name "*.xml" \) 2>/dev/null
+        echo ""
+        echo "✓ Dependency-Check completado exitosamente"
       else
         echo ""
-        echo "⚠ ERROR: No se generaron reportes"
-        echo "Revisa los logs anteriores para más información"
+        echo "⚠ ERROR: No se generaron reportes después de Dependency-Check"
+        echo "Código de salida: ${DC_EXIT:-0}"
+        echo ""
+        echo "Posibles causas:"
+        echo "  1. Dependency-Check falló antes de generar reportes"
+        echo "  2. Los reportes se generaron en otra ubicación"
+        echo "  3. Error en la actualización de la base de datos NVD"
+        echo ""
+        echo "Verificando si hay archivos Python para escanear..."
+        find "$CI_PROJECT_DIR" -name "*.py" -o -name "requirements.txt" | head -10
+        echo ""
+        echo "Verificando si el archivo de supresiones existe..."
+        ls -lah "$CI_PROJECT_DIR/dependency-check-suppressions.xml" 2>/dev/null || echo "Archivo de supresiones no encontrado"
+        echo ""
+        # No fallar el job si Dependency-Check falló, pero marcar como warning
+        echo "⚠ Continuando aunque no se generaron reportes (allow_failure: false)"
         exit 1
       fi
   artifacts:
