@@ -144,30 +144,54 @@ dependency_check:
         echo "⚠ Error instalando dependencias, intentando escanear directamente..."
       }
       
-      # Escanear el directorio con los paquetes instalados y también el código fuente
-      echo "Ejecutando Dependency-Check..."
+      # Verificar que el entorno virtual se creó correctamente
+      echo "Verificando entorno virtual creado..."
+      docker run --rm \
+        -v "$CI_PROJECT_DIR/.venv-scan:/venv:ro" \
+        python:3.9-slim \
+        ls -lah /venv/lib/python3.9/site-packages/ | head -20 || echo "⚠ No se encontró site-packages"
+      echo ""
+      
+      # Dependency-Check necesita analizar archivos específicos de Python
+      # El analizador de Python experimental busca archivos .py y metadatos
+      echo "Ejecutando Dependency-Check con logs detallados..."
+      echo "Escaneando: /venv (entorno virtual) y /src (código fuente)"
+      
+      # Crear archivo de log para diagnóstico
+      LOG_FILE="$CI_PROJECT_DIR/dependency-check.log"
+      touch "$LOG_FILE"
+      chmod 666 "$LOG_FILE" || true
+      
       docker run --rm \
         -v "$CI_PROJECT_DIR:/src:ro" \
         -v "$CI_PROJECT_DIR/.venv-scan:/venv:ro" \
         -v "$DEP_CHECK_DATA:/report:rw" \
         -v "$NVD_DATA_DIR:/usr/share/dependency-check/data:rw" \
+        -v "$LOG_FILE:/tmp/dc.log:rw" \
         -u root \
         owasp/dependency-check:latest \
         --project "ProyectoFinalB-Python" \
-        --scan /venv/lib/python3.9/site-packages \
-        --scan /src/src \
+        --scan /venv \
+        --scan /src \
         --format "HTML" \
         --format "JSON" \
         --format "XML" \
         --out /report \
+        --log /tmp/dc.log \
         --suppression /src/dependency-check-suppressions.xml \
         --failOnCVSS 9 \
         --enableExperimental \
         $(if [ -n "$NVD_API_KEY" ] && [ -z "$USE_NOUPDATE" ]; then echo "--nvdApiKey $NVD_API_KEY"; fi) \
-        $USE_NOUPDATE 2>&1 || {
+        $USE_NOUPDATE 2>&1 | tee /tmp/dc-output.log || {
           DC_EXIT=$?
           echo ""
           echo "⚠ Primera ejecución falló con código de salida: $DC_EXIT"
+          echo "Mostrando últimas líneas del log:"
+          tail -50 "$LOG_FILE" 2>/dev/null || echo "No se pudo leer el log"
+          echo ""
+          echo "Mostrando salida completa:"
+          cat /tmp/dc-output.log 2>/dev/null || true
+          echo ""
           echo "Intentando de nuevo con --noupdate para usar datos locales..."
           # Si falla, intentar con --noupdate usando datos locales
           docker run --rm \
@@ -175,20 +199,31 @@ dependency_check:
             -v "$CI_PROJECT_DIR/.venv-scan:/venv:ro" \
             -v "$DEP_CHECK_DATA:/report:rw" \
             -v "$NVD_DATA_DIR:/usr/share/dependency-check/data:rw" \
+            -v "$LOG_FILE:/tmp/dc.log:rw" \
             -u root \
             owasp/dependency-check:latest \
             --project "ProyectoFinalB-Python" \
-            --scan /venv/lib/python3.9/site-packages \
-            --scan /src/src \
+            --scan /venv \
+            --scan /src \
             --format "HTML" \
             --format "JSON" \
             --format "XML" \
             --out /report \
+            --log /tmp/dc.log \
             --suppression /src/dependency-check-suppressions.xml \
             --failOnCVSS 9 \
             --enableExperimental \
-            --noupdate 2>&1 || DC_EXIT=$?
+            --noupdate 2>&1 | tee /tmp/dc-output2.log || DC_EXIT=$?
+          echo ""
+          echo "Log de la segunda ejecución:"
+          tail -50 "$LOG_FILE" 2>/dev/null || echo "No se pudo leer el log"
         }
+      
+      # Mostrar resumen del log
+      echo ""
+      echo "=== Resumen del log de Dependency-Check ==="
+      tail -100 "$LOG_FILE" 2>/dev/null || echo "No se pudo leer el log"
+      echo "=========================================="
       set +x
       
       # Limpiar directorio temporal
