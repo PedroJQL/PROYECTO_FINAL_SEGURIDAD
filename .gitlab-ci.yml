@@ -41,7 +41,7 @@ build_app:
 # Análisis de dependencias con OWASP Dependency-Check
 dependency_check:
   stage: security
-  image: owasp/dependency-check:8
+  image: owasp/dependency-check:latest
   dependencies:
     - build_app
   before_script:
@@ -64,7 +64,7 @@ dependency_check:
 # Escaneo de seguridad con OWASP ZAP - CORREGIDO
 zap_scan:
   stage: security
-  image: owasp/zap2docker-stable:latest
+  image: owasp/zap2docker-weekly:latest
   dependencies:
     - build_app
   before_script:
