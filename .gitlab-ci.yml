@@ -41,27 +41,40 @@ build_app:
 # Análisis de dependencias con OWASP Dependency-Check
 dependency_check:
   stage: security
-  image: owasp/dependency-check:latest
+  image: docker:25.0.3
+  services:
+    - name: docker:25.0.3-dind
+      command: ["--tls=false"]
+  variables:
+    DOCKER_HOST: tcp://docker:2375/
+    DOCKER_TLS_CERTDIR: ""
+    DEP_CHECK_DATA: "$CI_PROJECT_DIR/reports/dependency-check"
   dependencies:
     - build_app
   before_script:
-    - mkdir -p reports/dependency-check
+    - mkdir -p "$DEP_CHECK_DATA"
+    - while ! docker info; do sleep 1; done
   script:
     - |
       echo "Ejecutando OWASP Dependency-Check..."
-      dependency-check.sh \
+      docker run --rm \
+        -v "$CI_PROJECT_DIR:/src" \
+        -v "$DEP_CHECK_DATA:/report" \
+        owasp/dependency-check:latest \
         --project "ProyectoFinalB-Python" \
-        --scan . \
-        --out reports/dependency-check \
-        --format HTML \
-        --format JSON \
-        --format XML \
-        --suppression dependency-check-suppressions.xml \
+        --scan /src \
+        --format "HTML" \
+        --format "JSON" \
+        --format "XML" \
+        --out /report \
+        --suppression /src/dependency-check-suppressions.xml \
         --failOnCVSS 9 \
         --enableExperimental || true
       
+      echo ""
       echo "Reportes generados en reports/dependency-check/"
       ls -lah reports/dependency-check/ || true
+      find reports/dependency-check -type f 2>/dev/null || true
   artifacts:
     paths:
       - reports/dependency-check/
