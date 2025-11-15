@@ -9,13 +9,36 @@
         <h1>Proyecto Final B - Seguridad y Auditoría</h1>
         <p>Esta es una aplicación de demostración para pruebas de seguridad.</p>
         
-        <h2>Funcionalidades:</h2>
+        <h2>Funcionalidades Básicas:</h2>
         <ul>
-            <li><a href="/search?q=test">Búsqueda (vulnerable)</a></li>
+            <li><a href="/search?q=test">Búsqueda (vulnerable XSS)</a></li>
             <li><a href="/search_safe?q=test">Búsqueda (segura)</a></li>
-            <li><a href="/users?id=1">Usuarios (vulnerable)</a></li>
+            <li><a href="/users?id=1">Usuarios (vulnerable SQL Injection)</a></li>
             <li><a href="/users_safe?id=1">Usuarios (seguro)</a></li>
             <li><a href="/api/data">API Data</a></li>
+        </ul>
+        
+        <h2>⚠️ Vulnerabilidades Graves (Solo para demostración):</h2>
+        <ul>
+            <li><a href="/users/advanced?search=test">SQL Injection Avanzada (UNION)</a></li>
+            <li><a href="/admin/schema?table=users">SQL Injection - Extracción de Esquema</a></li>
+            <li><a href="/comments">XSS Almacenado (Persistente)</a></li>
+            <li><a href="/file/read?filename=../../app.py">Path Traversal</a></li>
+            <li><a href="/system/ping?host=localhost">Command Injection</a></li>
+            <li><a href="/user/profile?id=1">IDOR - Acceso No Autorizado</a></li>
+            <li><a href="/debug/error?type=division">Exposición de Stack Traces</a></li>
+            <li><a href="/login?username=admin&password=admin123">Autenticación Débil</a></li>
+            <li><a href="/config">Exposición de Configuración</a></li>
+            <li><a href="/users/check?username=admin">Blind SQL Injection</a></li>
+            <li><a href="/transfer">CSRF - Sin Protección</a></li>
+        </ul>
+        
+        <h2>✅ Versiones Seguras (Para comparación):</h2>
+        <ul>
+            <li><a href="/users/advanced_safe?search=test">Búsqueda Segura</a></li>
+            <li><a href="/comments_safe">Comentarios Seguros</a></li>
+            <li><a href="/file/read_safe?filename=style.css">Lectura de Archivos Segura</a></li>
+            <li><a href="/user/profile_safe?id=1">Perfil Seguro</a></li>
         </ul>
     </div>
 </body>
