@@ -58,6 +58,24 @@
             <li><a href="/file/read_safe?filename=style.css">Lectura de Archivos Segura</a></li>
             <li><a href="/user/profile_safe?id=1">Perfil Seguro</a></li>
         </ul>
+        
+        <h2>🛡️ Versiones Seguras de Vulnerabilidades Críticas:</h2>
+        <ul style="color: green; font-weight: bold;">
+            <li><a href="/admin/execute_safe">1. RCE Seguro (Solo expresiones matemáticas)</a></li>
+            <li><a href="/proxy/fetch_safe?url=https://example.com">2. SSRF Seguro (URLs validadas)</a></li>
+            <li><a href="/admin/users/delete_safe">3. Eliminación Segura (Con validación)</a></li>
+            <li><a href="/admin/users/update_safe">4. Modificación Segura (Campos validados)</a></li>
+            <li><a href="/upload_safe">5. File Upload Seguro (Tipos validados)</a></li>
+            <li><a href="/system/command_safe">6. Comandos Seguros (Whitelist)</a></li>
+            <li><a href="/admin/panel_safe">7. Panel Admin Seguro (Autenticación real)</a></li>
+            <li><a href="/data/unpickle_safe">8. Deserialización Segura (JSON)</a></li>
+            <li><a href="/xml/process_safe">9. XML Seguro (Sin entidades externas)</a></li>
+            <li><a href="/file/write_safe">10. Escritura Segura (Path validado)</a></li>
+            <li><a href="/admin/dump_safe?table=users">11. Dump Seguro (Tablas validadas)</a></li>
+            <li><a href="/session/create_safe">12. Sesión Segura (ID aleatorio)</a></li>
+            <li><a href="/user/register_safe">13. Registro Seguro (Sin mass assignment)</a></li>
+            <li><a href="/directory/list_safe?path=src/static">14. Listado Seguro (Directorios permitidos)</a></li>
+        </ul>
     </div>
 </body>
 </html>

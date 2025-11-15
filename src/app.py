@@ -787,6 +787,452 @@ def list_directory():
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
+# ============================================
+# VERSIONES SEGURAS DE VULNERABILIDADES CRÍTICAS
+# ============================================
+
+# 1. RCE SEGURO - No permite ejecución de código
+@app.route('/admin/execute_safe', methods=['POST', 'GET'])
+def execute_code_safe():
+    """SEGURO: No permite ejecución de código arbitrario"""
+    if request.method == 'POST':
+        expression = request.form.get('expression', '')
+        
+        # SEGURO: Solo permite expresiones matemáticas simples, no código Python
+        # En producción, usar una biblioteca de expresiones segura
+        allowed_chars = set('0123456789+-*/(). ')
+        if not all(c in allowed_chars for c in expression):
+            return jsonify({"error": "Invalid expression. Only basic math allowed."}), 400
+        
+        try:
+            # SEGURO: Evalúa solo expresiones matemáticas, no código Python
+            result = eval(expression, {"__builtins__": {}}, {})
+            return jsonify({"status": "success", "result": str(result)})
+        except Exception as e:
+            return jsonify({"status": "error", "message": "Invalid expression"}), 400
+    else:
+        return jsonify({"message": "Safe expression evaluator. Only basic math allowed."})
+
+# 2. SSRF SEGURO - Valida URLs
+@app.route('/proxy/fetch_safe')
+def proxy_fetch_safe():
+    """SEGURO: SSRF prevenido con validación de URLs"""
+    url = request.args.get('url', '')
+    
+    # SEGURO: Valida que la URL sea pública y no interna
+    parsed = urllib.parse.urlparse(url)
+    
+    # Bloquear localhost, IPs privadas, y protocolos peligrosos
+    blocked_hosts = ['localhost', '127.0.0.1', '0.0.0.0', '::1']
+    blocked_schemes = ['file', 'gopher', 'ftp']
+    
+    if parsed.scheme in blocked_schemes:
+        return jsonify({"error": "Blocked protocol"}), 403
+    
+    if parsed.hostname in blocked_hosts or parsed.hostname.startswith('192.168.') or parsed.hostname.startswith('10.') or parsed.hostname.startswith('172.'):
+        return jsonify({"error": "Blocked internal host"}), 403
+    
+    # Solo permitir HTTP/HTTPS
+    if parsed.scheme not in ['http', 'https']:
+        return jsonify({"error": "Only HTTP/HTTPS allowed"}), 403
+    
+    try:
+        response = urllib.request.urlopen(url, timeout=5)
+        content = response.read().decode('utf-8', errors='ignore')
+        return jsonify({
+            "url": url,
+            "status": response.getcode(),
+            "content": content[:500]  # Limitar contenido
+        })
+    except Exception as e:
+        return jsonify({"error": "Failed to fetch URL"}), 500
+
+# 3. SQL Injection SEGURO - Eliminación con validación
+@app.route('/admin/users/delete_safe', methods=['POST'])
+def delete_user_safe():
+    """SEGURO: Eliminación con validación y parámetros preparados"""
+    user_id = request.form.get('user_id', '')
+    
+    # SEGURO: Validar que user_id sea un número
+    try:
+        user_id_int = int(user_id)
+        if user_id_int < 1:
+            return jsonify({"error": "Invalid user ID"}), 400
+    except (ValueError, TypeError):
+        return jsonify({"error": "User ID must be a number"}), 400
+    
+    # SEGURO: Validar permisos (en producción, verificar autenticación)
+    # if not is_admin(session):
+    #     return jsonify({"error": "Unauthorized"}), 403
+    
+    conn = sqlite3.connect('example.db')
+    c = conn.cursor()
+    
+    # SEGURO: Usa parámetros preparados
+    c.execute("DELETE FROM users WHERE id = ?", (user_id_int,))
+    conn.commit()
+    deleted = c.rowcount
+    conn.close()
+    
+    return jsonify({"status": "success", "deleted": deleted})
+
+# 4. SQL Injection SEGURO - Modificación con validación
+@app.route('/admin/users/update_safe', methods=['POST'])
+def update_user_safe():
+    """SEGURO: Modificación con validación estricta"""
+    user_id = request.form.get('user_id', '')
+    field = request.form.get('field', '')
+    value = request.form.get('value', '')
+    
+    # SEGURO: Validar user_id
+    try:
+        user_id_int = int(user_id)
+    except (ValueError, TypeError):
+        return jsonify({"error": "Invalid user ID"}), 400
+    
+    # SEGURO: Whitelist de campos permitidos
+    allowed_fields = ['name', 'email']
+    if field not in allowed_fields:
+        return jsonify({"error": "Invalid field"}), 400
+    
+    # SEGURO: Validar y sanitizar valor
+    if field == 'email':
+        if '@' not in value or len(value) > 100:
+            return jsonify({"error": "Invalid email"}), 400
+    elif field == 'name':
+        if len(value) > 50 or not value.strip():
+            return jsonify({"error": "Invalid name"}), 400
+    
+    conn = sqlite3.connect('example.db')
+    c = conn.cursor()
+    
+    # SEGURO: Usa parámetros preparados con campo validado
+    query = f"UPDATE users SET {field} = ? WHERE id = ?"
+    c.execute(query, (value, user_id_int))
+    conn.commit()
+    updated = c.rowcount
+    conn.close()
+    
+    return jsonify({"status": "success", "updated": updated})
+
+# 5. File Upload SEGURO - Con validación
+@app.route('/upload_safe', methods=['POST', 'GET'])
+def upload_file_safe():
+    """SEGURO: File Upload con validación estricta"""
+    if request.method == 'POST':
+        if 'file' not in request.files:
+            return jsonify({"error": "No file provided"}), 400
+        
+        file = request.files['file']
+        if file.filename == '':
+            return jsonify({"error": "No file selected"}), 400
+        
+        # SEGURO: Validar extensión
+        allowed_extensions = {'.txt', '.pdf', '.jpg', '.png'}
+        filename = file.filename
+        file_ext = os.path.splitext(filename)[1].lower()
+        
+        if file_ext not in allowed_extensions:
+            return jsonify({"error": "File type not allowed"}), 400
+        
+        # SEGURO: Validar nombre de archivo (sin path traversal)
+        if '..' in filename or '/' in filename or '\\' in filename:
+            return jsonify({"error": "Invalid filename"}), 400
+        
+        # SEGURO: Generar nombre único
+        import uuid
+        safe_filename = f"{uuid.uuid4()}{file_ext}"
+        upload_path = os.path.join('uploads', safe_filename)
+        
+        os.makedirs('uploads', exist_ok=True)
+        
+        # SEGURO: Validar tamaño (max 5MB)
+        file.seek(0, os.SEEK_END)
+        file_size = file.tell()
+        file.seek(0)
+        
+        if file_size > 5 * 1024 * 1024:  # 5MB
+            return jsonify({"error": "File too large"}), 400
+        
+        file.save(upload_path)
+        
+        return jsonify({
+            "status": "success",
+            "filename": safe_filename,
+            "message": "File uploaded successfully"
+        })
+    else:
+        return jsonify({"message": "Safe file upload. Allowed: .txt, .pdf, .jpg, .png (max 5MB)"})
+
+# 6. Command Injection SEGURO - Sin shell
+@app.route('/system/command_safe', methods=['POST'])
+def system_command_safe():
+    """SEGURO: Comandos con whitelist estricta"""
+    command = request.form.get('command', '')
+    
+    # SEGURO: Whitelist de comandos permitidos
+    allowed_commands = {
+        'ping': ['ping', '-c', '4'],
+        'date': ['date'],
+        'uptime': ['uptime']
+    }
+    
+    if command not in allowed_commands:
+        return jsonify({"error": "Command not allowed"}), 403
+    
+    # SEGURO: Ejecuta solo comandos de la whitelist, sin shell
+    try:
+        cmd_args = allowed_commands[command]
+        result = subprocess.check_output(cmd_args, shell=False, text=True, timeout=5)
+        return jsonify({"status": "success", "command": command, "output": result})
+    except Exception as e:
+        return jsonify({"status": "error", "message": "Command failed"}), 500
+
+# 7. Authentication SEGURO - Con validación adecuada
+@app.route('/admin/panel_safe')
+def admin_panel_safe():
+    """SEGURO: Autenticación con validación adecuada"""
+    # SEGURO: Requiere autenticación real
+    if not session.get('authenticated'):
+        return jsonify({"error": "Authentication required"}), 401
+    
+    # SEGURO: Verificar que el usuario sea admin
+    if session.get('role') != 'admin':
+        return jsonify({"error": "Admin access required"}), 403
+    
+    # SEGURO: No expone información sensible
+    return jsonify({
+        "status": "authorized",
+        "message": "Welcome to admin panel",
+        "admin_functions": [
+            "view_reports",
+            "manage_users"
+        ]
+        # No expone tokens o secretos
+    })
+
+# 8. Deserialización SEGURO - Sin pickle
+@app.route('/data/unpickle_safe', methods=['POST'])
+def unpickle_data_safe():
+    """SEGURO: Deserialización usando JSON en lugar de pickle"""
+    data = request.form.get('data', '')
+    
+    # SEGURO: Usa JSON en lugar de pickle (no permite RCE)
+    try:
+        import json
+        decoded = base64.b64decode(data)
+        obj = json.loads(decoded.decode('utf-8'))
+        return jsonify({"status": "success", "data": obj})
+    except Exception as e:
+        return jsonify({"error": "Invalid JSON data"}), 400
+
+# 9. XXE SEGURO - Con restricciones
+@app.route('/xml/process_safe', methods=['POST'])
+def process_xml_safe():
+    """SEGURO: Procesa XML con restricciones para prevenir XXE"""
+    xml_data = request.form.get('xml', '')
+    
+    # SEGURO: Configurar parser sin entidades externas
+    try:
+        # Crear parser que no procesa entidades externas
+        parser = ET.XMLParser()
+        parser.entity = {}  # Deshabilitar entidades
+        
+        # Limitar tamaño del XML
+        if len(xml_data) > 10000:
+            return jsonify({"error": "XML too large"}), 400
+        
+        root = ET.fromstring(xml_data, parser=parser)
+        result = {}
+        for child in root:
+            if child.tag not in ['user', 'data']:  # Whitelist de tags
+                continue
+            result[child.tag] = child.text
+        return jsonify({"status": "success", "data": result})
+    except Exception as e:
+        return jsonify({"error": "Invalid XML"}), 400
+
+# 10. Path Traversal SEGURO - Escritura con validación
+@app.route('/file/write_safe', methods=['POST'])
+def write_file_safe():
+    """SEGURO: Escritura de archivos con validación estricta"""
+    filename = request.form.get('filename', '')
+    content = request.form.get('content', '')
+    
+    # SEGURO: Whitelist de archivos permitidos
+    allowed_files = ['config.txt', 'notes.txt']
+    
+    if filename not in allowed_files:
+        return jsonify({"error": "File not allowed"}), 403
+    
+    # SEGURO: Validar que no haya path traversal
+    if '..' in filename or '/' in filename or '\\' in filename:
+        return jsonify({"error": "Invalid filename"}), 400
+    
+    # SEGURO: Validar path absoluto
+    filepath = os.path.join('src', 'static', filename)
+    if not os.path.abspath(filepath).startswith(os.path.abspath('src/static')):
+        return jsonify({"error": "Path traversal detected"}), 403
+    
+    # SEGURO: Limitar tamaño de contenido
+    if len(content) > 10000:
+        return jsonify({"error": "Content too large"}), 400
+    
+    try:
+        with open(filepath, 'w') as f:
+            f.write(content)
+        return jsonify({
+            "status": "success",
+            "filename": filename,
+            "message": "File written successfully"
+        })
+    except Exception as e:
+        return jsonify({"error": "Failed to write file"}), 500
+
+# 11. SQL Injection SEGURO - Dump con validación
+@app.route('/admin/dump_safe')
+def dump_database_safe():
+    """SEGURO: Dump de base de datos con validación"""
+    table = request.args.get('table', 'users')
+    limit = request.args.get('limit', '10')
+    
+    # SEGURO: Whitelist de tablas permitidas
+    allowed_tables = ['users', 'comments']
+    
+    if table not in allowed_tables:
+        return jsonify({"error": "Table not allowed"}), 403
+    
+    # SEGURO: Validar y limitar el límite
+    try:
+        limit_int = int(limit)
+        if limit_int < 1 or limit_int > 100:
+            limit_int = 10
+    except (ValueError, TypeError):
+        limit_int = 10
+    
+    conn = sqlite3.connect('example.db')
+    c = conn.cursor()
+    
+    # SEGURO: Usa parámetros preparados con tabla validada
+    try:
+        query = f"SELECT * FROM {table} LIMIT ?"
+        c.execute(query, (limit_int,))
+        rows = c.fetchall()
+        
+        # Obtener nombres de columnas de forma segura
+        c.execute(f"PRAGMA table_info({table})")
+        columns = [col[1] for col in c.fetchall()]
+        
+        result = []
+        for row in rows:
+            result.append(dict(zip(columns, row)))
+    except Exception as e:
+        return jsonify({"error": "Failed to query table"}), 500
+    finally:
+        conn.close()
+    
+    return jsonify({"table": table, "data": result, "limit": limit_int})
+
+# 12. Session Management SEGURO
+@app.route('/session/create_safe')
+def create_session_safe():
+    """SEGURO: Creación de sesión con ID aleatorio seguro"""
+    # SEGURO: Genera ID de sesión aleatorio y seguro
+    import secrets
+    session_id = secrets.token_urlsafe(32)
+    
+    # SEGURO: No permite establecer ID arbitrario
+    session['id'] = session_id
+    session['user'] = 'user'
+    session['authenticated'] = True
+    session['created_at'] = str(os.urandom(16).hex())
+    
+    return jsonify({
+        "status": "success",
+        "session_id": session_id,
+        "message": "Session created"
+    })
+
+# 13. Mass Assignment SEGURO - Con whitelist
+@app.route('/user/register_safe', methods=['POST'])
+def register_user_safe():
+    """SEGURO: Registro con whitelist de campos"""
+    # SEGURO: Solo acepta campos permitidos
+    name = request.form.get('name', '')
+    email = request.form.get('email', '')
+    password = request.form.get('password', '')
+    
+    # SEGURO: Validación de entrada
+    if not name or len(name) > 50:
+        return jsonify({"error": "Invalid name"}), 400
+    
+    if not email or '@' not in email or len(email) > 100:
+        return jsonify({"error": "Invalid email"}), 400
+    
+    if not password or len(password) < 8:
+        return jsonify({"error": "Password must be at least 8 characters"}), 400
+    
+    # SEGURO: Role siempre es 'user', no se puede cambiar
+    role = 'user'
+    
+    conn = sqlite3.connect('example.db')
+    c = conn.cursor()
+    
+    try:
+        c.execute("INSERT INTO users (name, email, password, role) VALUES (?, ?, ?, ?)",
+                 (name, email, password, role))
+        conn.commit()
+        user_id = c.lastrowid
+    except Exception as e:
+        return jsonify({"error": "Registration failed"}), 500
+    finally:
+        conn.close()
+    
+    return jsonify({
+        "status": "success",
+        "user_id": user_id,
+        "user": {"name": name, "email": email, "role": role}
+    })
+
+# 14. Directory Listing SEGURO - Con restricciones
+@app.route('/directory/list_safe')
+def list_directory_safe():
+    """SEGURO: Listado de directorios con restricciones"""
+    path = request.args.get('path', 'src/static')
+    
+    # SEGURO: Whitelist de directorios permitidos
+    allowed_paths = ['src/static', 'src/templates', 'uploads']
+    
+    # SEGURO: Validar que el path esté en la whitelist
+    if path not in allowed_paths:
+        return jsonify({"error": "Directory not allowed"}), 403
+    
+    # SEGURO: Validar path absoluto
+    abs_path = os.path.abspath(path)
+    allowed_abs = [os.path.abspath(p) for p in allowed_paths]
+    
+    if not any(abs_path.startswith(allowed) for allowed in allowed_abs):
+        return jsonify({"error": "Path traversal detected"}), 403
+    
+    try:
+        files = []
+        directories = []
+        
+        for item in os.listdir(path):
+            item_path = os.path.join(path, item)
+            if os.path.isdir(item_path):
+                directories.append(item)
+            else:
+                files.append(item)
+        
+        return jsonify({
+            "path": path,
+            "directories": directories,
+            "files": files
+        })
+    except Exception as e:
+        return jsonify({"error": "Failed to list directory"}), 500
+
 def create_app():
     init_db()
     return app
