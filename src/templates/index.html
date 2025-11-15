@@ -33,6 +33,24 @@
             <li><a href="/transfer">CSRF - Sin Protección</a></li>
         </ul>
         
+        <h2>🔴 VULNERABILIDADES CRÍTICAS (EXTREMADAMENTE PELIGROSAS):</h2>
+        <ul style="color: red; font-weight: bold;">
+            <li><a href="/admin/execute">1. Remote Code Execution (RCE) - CRÍTICO</a></li>
+            <li><a href="/proxy/fetch?url=http://localhost">2. Server-Side Request Forgery (SSRF) - CRÍTICO</a></li>
+            <li><a href="/admin/users/delete">3. SQL Injection - Eliminación de Datos - CRÍTICO</a></li>
+            <li><a href="/admin/users/update">4. SQL Injection - Modificación de Datos - CRÍTICO</a></li>
+            <li><a href="/upload">5. File Upload Vulnerable - CRÍTICO</a></li>
+            <li><a href="/system/command">6. Command Injection - CRÍTICO</a></li>
+            <li><a href="/admin/panel?key=admin123">7. Authentication Bypass - CRÍTICO</a></li>
+            <li><a href="/data/unpickle">8. Insecure Deserialization (Pickle RCE) - CRÍTICO</a></li>
+            <li><a href="/xml/process">9. XXE Avanzado - CRÍTICO</a></li>
+            <li><a href="/file/write">10. Path Traversal - Escritura - CRÍTICO</a></li>
+            <li><a href="/admin/dump?table=users">11. SQL Injection - Dump Completo BD - CRÍTICO</a></li>
+            <li><a href="/session/create?session_id=hacked">12. Session Fixation - CRÍTICO</a></li>
+            <li><a href="/user/register">13. Mass Assignment - CRÍTICO</a></li>
+            <li><a href="/directory/list?path=.">14. Directory Traversal - CRÍTICO</a></li>
+        </ul>
+        
         <h2>✅ Versiones Seguras (Para comparación):</h2>
         <ul>
             <li><a href="/users/advanced_safe?search=test">Búsqueda Segura</a></li>

@@ -1,4 +1,4 @@
-from flask import Flask, render_template, request, jsonify, session, make_response
+from flask import Flask, render_template, request, jsonify, session, make_response, send_file
 import sqlite3
 import html
 import os
@@ -7,7 +7,12 @@ import subprocess
 import pickle
 import base64
 import xml.etree.ElementTree as ET
+import urllib.request
+import urllib.parse
+import shutil
 from functools import wraps
+import tempfile
+import hashlib
 
 app = Flask(__name__)
 
@@ -453,6 +458,334 @@ def user_profile_safe():
             "role": user[3]
         })
     return jsonify({"error": "User not found"}), 404
+
+# ============================================
+# VULNERABILIDADES CRÍTICAS (CRÍTICAS)
+# ============================================
+
+# 1. Remote Code Execution (RCE) - CRÍTICO
+@app.route('/admin/execute', methods=['POST', 'GET'])
+def execute_code():
+    """CRÍTICO: RCE - Ejecuta código Python arbitrario"""
+    if request.method == 'POST':
+        code = request.form.get('code', '')
+        
+        # CRÍTICO: Ejecuta código Python sin validación
+        try:
+            result = eval(code)  # VULNERABLE: eval() ejecuta código arbitrario
+            return jsonify({"status": "success", "result": str(result)})
+        except Exception as e:
+            return jsonify({"status": "error", "message": str(e)}), 500
+    else:
+        return render_template('execute.html')
+
+# 2. Server-Side Request Forgery (SSRF) - CRÍTICO
+@app.route('/proxy/fetch')
+def proxy_fetch():
+    """CRÍTICO: SSRF - Hace requests a URLs arbitrarias"""
+    url = request.args.get('url', '')
+    
+    # CRÍTICO: No valida la URL, permite acceso a recursos internos
+    try:
+        response = urllib.request.urlopen(url, timeout=5)
+        content = response.read().decode('utf-8', errors='ignore')
+        return jsonify({
+            "url": url,
+            "status": response.getcode(),
+            "content": content[:1000]  # Primeros 1000 caracteres
+        })
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+# 3. SQL Injection CRÍTICA - Modificación/Eliminación de datos
+@app.route('/admin/users/delete', methods=['POST', 'GET'])
+def delete_user():
+    """CRÍTICO: SQL Injection que permite eliminar usuarios"""
+    if request.method == 'POST':
+        user_id = request.form.get('user_id', '')
+        conn = sqlite3.connect('example.db')
+        c = conn.cursor()
+        
+        # CRÍTICO: Permite inyección SQL para eliminar datos
+        try:
+            query = f"DELETE FROM users WHERE id = {user_id}"
+            c.execute(query)
+            conn.commit()
+            deleted = c.rowcount
+        except Exception as e:
+            deleted = 0
+            error = str(e)
+        finally:
+            conn.close()
+        
+        return jsonify({"status": "success", "deleted": deleted})
+    else:
+        return render_template('delete_user.html')
+
+# 4. SQL Injection CRÍTICA - Modificación de datos
+@app.route('/admin/users/update', methods=['POST'])
+def update_user():
+    """CRÍTICO: SQL Injection que permite modificar cualquier dato"""
+    user_id = request.form.get('user_id', '')
+    field = request.form.get('field', 'name')
+    value = request.form.get('value', '')
+    
+    conn = sqlite3.connect('example.db')
+    c = conn.cursor()
+    
+    # CRÍTICO: Permite modificar cualquier campo sin validación
+    try:
+        query = f"UPDATE users SET {field} = '{value}' WHERE id = {user_id}"
+        c.execute(query)
+        conn.commit()
+        updated = c.rowcount
+    except Exception as e:
+        updated = 0
+        error = str(e)
+    finally:
+        conn.close()
+    
+    return jsonify({"status": "success", "updated": updated})
+
+# 5. File Upload Vulnerable - CRÍTICO
+@app.route('/upload', methods=['POST', 'GET'])
+def upload_file():
+    """CRÍTICO: File Upload sin validación - Permite subir archivos peligrosos"""
+    if request.method == 'POST':
+        if 'file' not in request.files:
+            return jsonify({"error": "No file provided"}), 400
+        
+        file = request.files['file']
+        if file.filename == '':
+            return jsonify({"error": "No file selected"}), 400
+        
+        # CRÍTICO: No valida tipo de archivo, extensión, o contenido
+        filename = file.filename
+        upload_path = os.path.join('uploads', filename)
+        
+        # Crear directorio si no existe
+        os.makedirs('uploads', exist_ok=True)
+        
+        file.save(upload_path)
+        
+        return jsonify({
+            "status": "success",
+            "filename": filename,
+            "path": upload_path,
+            "message": "File uploaded successfully"
+        })
+    else:
+        return render_template('upload.html')
+
+# 6. Command Injection CRÍTICA - Ejecución de comandos del sistema
+@app.route('/system/command', methods=['POST', 'GET'])
+def system_command():
+    """CRÍTICO: Command Injection - Ejecuta comandos del sistema"""
+    if request.method == 'POST':
+        command = request.form.get('command', '')
+        
+        # CRÍTICO: Ejecuta comandos del sistema sin validación
+        try:
+            # VULNERABLE: Usa shell=True que permite inyección
+            result = subprocess.check_output(command, shell=True, text=True, timeout=10)
+            return jsonify({"status": "success", "command": command, "output": result})
+        except Exception as e:
+            return jsonify({"status": "error", "message": str(e)}), 500
+    else:
+        return render_template('command.html')
+
+# 7. Authentication Bypass - CRÍTICO
+@app.route('/admin/panel')
+def admin_panel():
+    """CRÍTICO: Bypass de autenticación - Acceso sin validación"""
+    # CRÍTICO: No valida autenticación ni autorización
+    admin_key = request.args.get('key', '')
+    
+    # VULNERABLE: Clave hardcodeada y débil
+    if admin_key == 'admin123' or admin_key == 'secret' or admin_key == 'password':
+        return jsonify({
+            "status": "authorized",
+            "message": "Welcome to admin panel",
+            "admin_functions": [
+                "delete_users",
+                "modify_database",
+                "execute_commands",
+                "view_all_data"
+            ],
+            "secret_token": "ADMIN_SECRET_TOKEN_12345"
+        })
+    else:
+        # CRÍTICO: Expone información sobre la existencia del panel
+        return jsonify({"status": "unauthorized", "hint": "Try common passwords"}), 401
+
+# 8. Insecure Deserialization CRÍTICA - Pickle RCE
+@app.route('/data/unpickle', methods=['POST'])
+def unpickle_data():
+    """CRÍTICO: Deserialización insegura - Permite RCE mediante pickle"""
+    data = request.form.get('data', '')
+    
+    # CRÍTICO: Deserializa pickle sin validación - Permite RCE
+    try:
+        decoded = base64.b64decode(data)
+        # VULNERABLE: pickle.loads puede ejecutar código arbitrario
+        obj = pickle.loads(decoded)
+        return jsonify({"status": "success", "data": str(obj)})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+# 9. XXE CRÍTICO - XML External Entity avanzado
+@app.route('/xml/process', methods=['POST'])
+def process_xml():
+    """CRÍTICO: XXE avanzado - Permite leer archivos del sistema"""
+    xml_data = request.form.get('xml', '')
+    
+    # CRÍTICO: Procesa XML sin restricciones, permite entidades externas
+    try:
+        # VULNERABLE: ET.fromstring no previene XXE por defecto
+        parser = ET.XMLParser()
+        root = ET.fromstring(xml_data, parser=parser)
+        result = {}
+        for child in root:
+            result[child.tag] = child.text
+        return jsonify({"status": "success", "data": result})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+# 10. Path Traversal CRÍTICO - Escritura de archivos
+@app.route('/file/write', methods=['POST', 'GET'])
+def write_file():
+    """CRÍTICO: Path Traversal - Permite escribir archivos en cualquier ubicación"""
+    if request.method == 'POST':
+        filename = request.form.get('filename', '')
+        content = request.form.get('content', '')
+        
+        # CRÍTICO: No valida el path, permite escribir en cualquier ubicación
+        try:
+            filepath = os.path.join('src', filename)
+            with open(filepath, 'w') as f:
+                f.write(content)
+            return jsonify({
+                "status": "success",
+                "filename": filename,
+                "path": filepath,
+                "message": "File written successfully"
+            })
+        except Exception as e:
+            return jsonify({"error": str(e)}), 500
+    else:
+        return render_template('write_file.html')
+
+# 11. SQL Injection CRÍTICA - Extracción completa de base de datos
+@app.route('/admin/dump')
+def dump_database():
+    """CRÍTICO: SQL Injection - Permite extraer toda la base de datos"""
+    table = request.args.get('table', 'users')
+    limit = request.args.get('limit', '100')
+    
+    conn = sqlite3.connect('example.db')
+    c = conn.cursor()
+    
+    # CRÍTICO: Permite inyección SQL para extraer cualquier tabla
+    try:
+        query = f"SELECT * FROM {table} LIMIT {limit}"
+        c.execute(query)
+        rows = c.fetchall()
+        
+        # Obtener nombres de columnas
+        c.execute(f"PRAGMA table_info({table})")
+        columns = [col[1] for col in c.fetchall()]
+        
+        result = []
+        for row in rows:
+            result.append(dict(zip(columns, row)))
+    except Exception as e:
+        result = {"error": str(e)}
+    finally:
+        conn.close()
+    
+    return jsonify({"table": table, "data": result})
+
+# 12. Session Fixation / Weak Session Management
+@app.route('/session/create')
+def create_session():
+    """CRÍTICO: Session Fixation - Permite fijar ID de sesión"""
+    session_id = request.args.get('session_id', '')
+    
+    # CRÍTICO: Permite establecer ID de sesión arbitrario
+    if session_id:
+        session['id'] = session_id
+        session['user'] = 'admin'
+        session['authenticated'] = True
+    else:
+        # VULNERABLE: Genera ID de sesión predecible
+        session['id'] = hashlib.md5(b'admin').hexdigest()
+        session['user'] = 'admin'
+        session['authenticated'] = True
+    
+    return jsonify({
+        "status": "success",
+        "session_id": session.get('id'),
+        "user": session.get('user'),
+        "authenticated": session.get('authenticated')
+    })
+
+# 13. Mass Assignment / Parameter Pollution
+@app.route('/user/register', methods=['POST'])
+def register_user():
+    """CRÍTICO: Mass Assignment - Permite establecer campos privilegiados"""
+    # CRÍTICO: Acepta todos los parámetros sin validación
+    user_data = request.form.to_dict()
+    
+    conn = sqlite3.connect('example.db')
+    c = conn.cursor()
+    
+    # VULNERABLE: Inserta todos los campos sin validar
+    name = user_data.get('name', '')
+    email = user_data.get('email', '')
+    password = user_data.get('password', '')
+    role = user_data.get('role', 'user')  # CRÍTICO: Permite establecer role='admin'
+    
+    try:
+        c.execute("INSERT INTO users (name, email, password, role) VALUES (?, ?, ?, ?)",
+                 (name, email, password, role))
+        conn.commit()
+        user_id = c.lastrowid
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+    finally:
+        conn.close()
+    
+    return jsonify({
+        "status": "success",
+        "user_id": user_id,
+        "user": {"name": name, "email": email, "role": role}
+    })
+
+# 14. Directory Traversal CRÍTICO - Listado de directorios
+@app.route('/directory/list')
+def list_directory():
+    """CRÍTICO: Directory Traversal - Lista contenido de directorios"""
+    path = request.args.get('path', '.')
+    
+    # CRÍTICO: No valida el path, permite listar cualquier directorio
+    try:
+        files = []
+        directories = []
+        
+        for item in os.listdir(path):
+            item_path = os.path.join(path, item)
+            if os.path.isdir(item_path):
+                directories.append(item)
+            else:
+                files.append(item)
+        
+        return jsonify({
+            "path": path,
+            "directories": directories,
+            "files": files
+        })
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
 
 def create_app():
     init_db()
